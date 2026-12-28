@@ -39,6 +39,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     # ---- 交互 ----
     "hold_to_talk": False,          # 按住说话（False 为点击一次开/关）
     "sound_enabled": False,         # 提示音（默认关，安静；开了才有填分/核对/报错的声音）
+    "tts_enabled": True,            # 本地语音确认播报（重复录入分数与总分）
     "continuous": True,             # 连续听写：一直监听，说完一句停顿即自动执行
     "segment_gap": 0.7,             # 连续听写切句：说完一句停顿超过该秒数就识别
     "auto_next": False,             # 录完一位（核对一致）后自动切到下一位未录学生
@@ -82,3 +83,4 @@ def save_config(cfg: Dict[str, Any]) -> str:
     with open(path, "w", encoding="utf-8") as f:
         json.dump(merged, f, ensure_ascii=False, indent=2)
     return path
+

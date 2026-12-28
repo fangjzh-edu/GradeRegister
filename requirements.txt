@@ -9,3 +9,6 @@ tksheet>=7.6
 vosk>=0.3.44
 # 可选备用引擎（模型较大、加载慢）
 # faster-whisper>=1.0.0
+# 本地离线 TTS（语音确认播报）
+pyttsx3>=2.90
+

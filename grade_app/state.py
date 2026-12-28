@@ -31,6 +31,7 @@ class ActionResult:
     ok: bool = True
     heard_text: Optional[str] = None   # 纠正后实际采用的文本，供界面显示
     sound: Optional[str] = None        # 指定提示音；None 表示按 ok 取默认
+    tts_text: Optional[str] = None     # 语音确认播报文案（为空则不播）
 
 
 @dataclass
@@ -100,6 +101,22 @@ class AppState:
         return dict(strip_prefix=self.cfg.get("strip_prefix", True),
                     strip_suffix=self.cfg.get("strip_suffix", True),
                     headers=self._score_headers())
+
+    def _check_readback_text(self, stu: StudentRecord) -> str:
+        """当前学生核对播报文案：序号 + 姓名 + 各题分 + 总分。"""
+        assert self.model is not None
+        # stu.row 是「Excel 1 基行号减 1」，在常见「第 1 行是表头」场景下，
+        # 直接就是老师口中的「几号」。
+        no = max(int(stu.row), 1)
+        parts = [f"{no}号", stu.name]
+        for col in self.model.score_cols:
+            val = stu.scores.get(col)
+            if val is None:
+                parts.append("未录")
+            else:
+                parts.append(f"{val:g}分")
+        parts.extend(["总分", f"{stu.total:g}分"])
+        return " ".join(parts)
 
     def _unfinished_names(self) -> set:
         """还没录完的学生姓名，供拼音裁决时优先。"""
@@ -683,6 +700,19 @@ class AppState:
             act.heard_text = text
             return act
 
+        # 说「核对」时，先把当前学生各题与总分完整播报一遍，
+        # 老师再复述「总分 X分」完成最终核对。
+        if parser.is_check_readback_cmd(text):
+            if self.current is None or self.model is None:
+                return ActionResult(message="请先选中一位学生再核对", ok=False,
+                                    heard_text=text)
+            summary = self._check_readback_text(self.current)
+            return ActionResult(
+                message="已播报当前学生成绩，请复述「总分 X分」完成核对",
+                new_phase=self.phase,
+                heard_text=text,
+                tts_text=summary)
+
         # 念了号码（「5号」「第五个」）就按号码定位，剩下的文本当分数
         if self.model is not None:
             id_text, rest = parser.extract_student_id(text)
@@ -756,3 +786,4 @@ class AppState:
         if result.heard_text is None:
             result.heard_text = text
         return result
+

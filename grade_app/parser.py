@@ -306,6 +306,7 @@ def is_number_text(text: str) -> bool:
 
 # 「切到下一位学生」的指令说法；名单里有同音姓名时按姓名处理
 _NEXT_CMDS = frozenset({"下一个", "下一位", "下个", "继续", "接着来", "下一名"})
+_CHECK_READBACK_CMDS = frozenset({"核对", "对分", "对一下", "核一下", "复核"})
 
 
 def is_next_student_cmd(text: str, names: Iterable[str] = ()) -> bool:
@@ -322,6 +323,13 @@ def is_next_student_cmd(text: str, names: Iterable[str] = ()) -> bool:
         if n and len(n) >= 2 and pinyin_similarity(t, n) >= 0.85:
             return False
     return True
+
+
+
+def is_check_readback_cmd(text: str) -> bool:
+    """识别「播报当前学生分数明细」指令。"""
+    t = clean_name_text(text)
+    return t in _CHECK_READBACK_CMDS
 
 
 def match_student_names(text: str, names: Iterable[str], cutoff: float = 0.45) -> List[str]:
@@ -821,3 +829,4 @@ _MISHEAR_TO_NUM = str.maketrans({
     # 「芬」不收——它是常见人名用字（李芬），改了会伤到点名
     "氛": "分", "粉": "分", "份": "分",
 })
+

@@ -16,7 +16,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from typing import List, Optional
 
-from .. import parser, platform_support, speech
+from .. import parser, platform_support, speech, tts
 from ..config import load_config, save_config
 from ..excel_io import check_mark_text, load_sheet, save_sheet
 from ..recorder import SILENT_LEVEL, Recorder
@@ -35,6 +35,7 @@ class GradeApp(tk.Tk):
         self._auto_open = open_path
         self._rec_queue: "queue.Queue" = queue.Queue()
         self.recorder = Recorder(cfg, self._emit)
+        self.tts = tts.LocalTTS(cfg)
         self._space_owns_rec = False   # 本次录音是否由空格启动
         self._btn_owns_rec = False     # 本次录音是否由按住按钮启动
         self._save_error_shown: Optional[str] = None   # 已提示过的保存错误
@@ -617,6 +618,7 @@ class GradeApp(tk.Tk):
             level = ("success" if result.ok
                      else "error" if result.sound == "error" else "warn")
             self._notify(result.message, level)
+        self.tts.speak(result.tts_text)
         self._report_save_error()
         self._after_action()
 
@@ -1008,6 +1010,7 @@ class GradeApp(tk.Tk):
             self.recorder.device_override = None
         self.cfg.update(new_cfg)
         self.state.cfg = self.cfg
+        self.tts.update_config(self.cfg)
         save_config(new_cfg)      # 只写用户改过的项，不固化运行期状态
         if engine_changed:
             self._restart_engine()
@@ -1307,6 +1310,7 @@ class GradeApp(tk.Tk):
 
     def _on_close(self) -> None:
         self.recorder.stop()
+        self.tts.close()
         if self.state.model is not None and not self._save_before_exit():
             return          # 没存成、老师选择留下：不退出
 
@@ -1321,3 +1325,4 @@ class GradeApp(tk.Tk):
 def run(cfg: Optional[dict] = None, open_path: Optional[str] = None) -> None:
     platform_support.enable_dpi_awareness()   # 必须在建根窗口之前
     GradeApp(cfg or load_config(), open_path=open_path).mainloop()
+

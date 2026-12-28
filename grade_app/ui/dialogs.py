@@ -104,6 +104,8 @@ class SettingsDialog:
             ("hold_to_talk", "按住说话", "关闭则点一下开始、再点一下结束"),
             ("sound_enabled", "提示音",
              "填分、核对通过、核对不一致、没听清各有不同的声音；默认关闭"),
+            ("tts_enabled", "语音确认播报",
+             "本地播报录入分数与总分，便于当场复核"),
         )),
         ("录入", (
             ("strip_prefix", "剥离题号前缀", "念「第一题18分」时只取 18"),
@@ -404,6 +406,9 @@ HELP_TEXT = """打开表格
       念「10加5加5加3」   依次填入接下来几道题
       念「总分 62」       与程序算出的总分核对，不一致会在核对列标红
 
+    开启「语音确认播报」后，会本地朗读刚录入的分数和当前总分，
+    方便快速复核报分是否正确。
+
     念错了就重念一遍同一题，会直接覆盖；也可以点「撤销」退回上一步。
 
 手动修改
@@ -463,3 +468,4 @@ class MicrophoneHelpDialog:
                    style="Accent.TButton").pack(side="right",
                                                 padx=(0, theme.SPACE_SM))
         _center_on(dlg, self.parent)
+
