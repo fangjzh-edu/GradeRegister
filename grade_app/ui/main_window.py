@@ -40,7 +40,7 @@ class GradeApp(tk.Tk):
         self._btn_owns_rec = False     # 本次录音是否由按住按钮启动
         self._save_error_shown: Optional[str] = None   # 已提示过的保存错误
 
-        self.title("成绩登记")
+        self._set_window_title()
         geom = cfg.get("window_geometry") or ""
         if geom:
             # 恢复上次窗口位置与大小；外接屏拔掉后位置可能飘到屏外，
@@ -107,16 +107,20 @@ class GradeApp(tk.Tk):
         header.pack(fill="x", side="top")
         tk.Frame(self, bg=theme.BORDER, height=1).pack(fill="x", side="top")
 
-        left = tk.Frame(header, bg=theme.SURFACE)
-        left.pack(side="left", padx=theme.SPACE_XL, pady=theme.SPACE_SM)
-        tk.Label(left, text="成绩登记", bg=theme.SURFACE, fg=theme.TEXT,
+        info_row = tk.Frame(header, bg=theme.SURFACE)
+        info_row.pack(fill="x", padx=theme.SPACE_XL, pady=(theme.SPACE_SM, theme.SPACE_XS))
+        tk.Label(info_row, text="成绩登记", bg=theme.SURFACE, fg=theme.TEXT,
                  font=self.fonts.title).pack(side="left")
-        self.lbl_file = tk.Label(left, text="尚未打开表格", bg=theme.SURFACE,
-                                 fg=theme.TEXT_MUTED, font=self.fonts.small)
-        self.lbl_file.pack(side="left", padx=(theme.SPACE_MD, 0), pady=(4, 0))
+        self.lbl_file = tk.Label(info_row, text="尚未打开表格", bg=theme.SURFACE,
+                                 fg=theme.TEXT_MUTED, font=self.fonts.small,
+                                 anchor="w")
+        self.lbl_file.pack(side="left", fill="x", expand=True,
+                           padx=(theme.SPACE_MD, 0), pady=(4, 0))
 
-        right = tk.Frame(header, bg=theme.SURFACE)
-        right.pack(side="right", padx=theme.SPACE_XL, pady=theme.SPACE_XS)
+        button_row = tk.Frame(header, bg=theme.SURFACE)
+        button_row.pack(fill="x", padx=theme.SPACE_XL, pady=(0, theme.SPACE_XS))
+        right = tk.Frame(button_row, bg=theme.SURFACE)
+        right.pack(side="right")
         for text, command, style in (
                 ("设置", self.open_settings, "TButton"),
                 ("在 Excel 中打开", self.open_in_excel, "TButton"),
@@ -425,12 +429,12 @@ class GradeApp(tk.Tk):
                 messagebox.showerror("打开失败", detail)
             return
         self.state.load(model)
-        self._build_columns()
-        self._refresh_table()
         self.lbl_file.config(text=self._shorten_path(model.path))
+        self._set_window_title(model.path)
         self._apply_vocab()
         self._remember_last_file(path)
         self._after_action()
+        self.after_idle(self._render_loaded_sheet)
         self._notify(
             f"已加载 {len(model.students)} 名学生、{model.score_count} 道题，"
             "念第一个学生的名字开始", "success")
@@ -482,6 +486,12 @@ class GradeApp(tk.Tk):
             return path
         return "…" + path[-keep:]
 
+    def _set_window_title(self, path: Optional[str] = None) -> None:
+        if not path:
+            self.title("成绩登记")
+            return
+        self.title(f"成绩登记 - {path}")
+
     def _build_columns(self) -> None:
         m = self.state.model
         assert m is not None
@@ -490,7 +500,25 @@ class GradeApp(tk.Tk):
         for i in range(len(headers)):
             self.sheet.column_width(column=i, width=self._column_floor(i))
         self._autofit_columns()
-        self.sheet.redraw()
+        self._refresh_sheet_view()
+
+    def _refresh_sheet_view(self) -> None:
+        """统一刷新 tksheet 视图，避免部分机器首次渲染需要手点一次。"""
+        refresher = getattr(self.sheet, "refresh", None)
+        if callable(refresher):
+            refresher()
+            self.after_idle(refresher)
+        else:
+            self.sheet.redraw()
+            self.after_idle(self.sheet.redraw)
+        self.update_idletasks()
+
+    def _render_loaded_sheet(self) -> None:
+        """首次加载后分两拍渲染，规避某些机器首次切表不立即显示的问题。"""
+        self._build_columns()
+        self._refresh_table()
+        self.after(40, self._refresh_sheet_view)
+        self.after(140, self._refresh_sheet_view)
 
     def _column_floor(self, col: int) -> int:
         """这一列至少多宽。窄表格不至于挤成一条，宽内容再由自适应加长。"""
@@ -527,6 +555,8 @@ class GradeApp(tk.Tk):
         for stu in m.students:
             values = [""] * len(m.header)
             values[m.name_col] = stu.name
+            if m.id_col >= 0 and stu.sid:
+                values[m.id_col] = stu.sid
             for col, val in stu.scores.items():
                 values[col] = f"{val:g}"
             if stu.total is not None:
@@ -545,7 +575,7 @@ class GradeApp(tk.Tk):
         self._paint_rows(m, row_to_idx, current_row)
         if current_row is not None and current_row in row_to_idx:
             self.sheet.see(row_to_idx[current_row])
-        self.sheet.redraw()
+        self._refresh_sheet_view()
 
     def _paint_rows(self, m, row_to_idx: dict, current_row: Optional[int]) -> None:
         """斑马纹、核对标记、当前行与待填格的高亮。"""

@@ -3,9 +3,14 @@ from __future__ import annotations
 
 import os
 import queue
+import re
 import subprocess
 import threading
+import time
 from typing import Optional
+
+
+_PAUSE_MARK_RE = re.compile(r"\[\[PAUSE:(\d+(?:\.\d+)?)\]\]")
 
 
 class LocalTTS:
@@ -15,6 +20,8 @@ class LocalTTS:
     - Windows: PowerShell + System.Speech
     - macOS: say
     - Linux: espeak
+
+    支持在文本中插入 [[PAUSE:2]] 这类停顿标记（单位：秒）。
     """
 
     def __init__(self, cfg: Optional[dict] = None):
@@ -64,6 +71,26 @@ class LocalTTS:
                                         name="tts-worker", daemon=True)
         self._thread.start()
 
+    def _split_with_pauses(self, text: str):
+        """把文本拆成 (kind, payload) 片段：speech 或 pause。"""
+        pos = 0
+        for m in _PAUSE_MARK_RE.finditer(text):
+            if m.start() > pos:
+                chunk = text[pos:m.start()].strip()
+                if chunk:
+                    yield ("speech", chunk)
+            try:
+                sec = float(m.group(1))
+            except Exception:
+                sec = 0.0
+            if sec > 0:
+                yield ("pause", sec)
+            pos = m.end()
+        if pos < len(text):
+            tail = text[pos:].strip()
+            if tail:
+                yield ("speech", tail)
+
     def _worker(self) -> None:
         pyttsx_engine = None if os.name == "nt" else self._try_init_pyttsx3()
         while not self._stop.is_set():
@@ -74,27 +101,35 @@ class LocalTTS:
             if text is None:
                 break
 
-            # Windows 上优先走 SAPI（pywin32），比 pyttsx3 在长时会话更稳定。
-            if os.name == "nt":
-                if self._speak_windows_native(text):
+            for kind, payload in self._split_with_pauses(text):
+                if kind == "pause":
+                    # 用户要求核对口播里“编号+姓名”后停顿两秒
+                    time.sleep(float(payload))
                     continue
 
-            if pyttsx_engine is not None:
-                try:
-                    pyttsx_engine.say(text)
-                    pyttsx_engine.runAndWait()
-                    continue
-                except Exception:
-                    pyttsx_engine = self._try_init_pyttsx3()
-                    if pyttsx_engine is not None:
-                        try:
-                            pyttsx_engine.say(text)
-                            pyttsx_engine.runAndWait()
-                            continue
-                        except Exception:
-                            pyttsx_engine = None
+                chunk = str(payload)
 
-            self._speak_with_system(text)
+                # Windows 上优先走 SAPI（pywin32），比 pyttsx3 在长时会话更稳定。
+                if os.name == "nt":
+                    if self._speak_windows_native(chunk):
+                        continue
+
+                if pyttsx_engine is not None:
+                    try:
+                        pyttsx_engine.say(chunk)
+                        pyttsx_engine.runAndWait()
+                        continue
+                    except Exception:
+                        pyttsx_engine = self._try_init_pyttsx3()
+                        if pyttsx_engine is not None:
+                            try:
+                                pyttsx_engine.say(chunk)
+                                pyttsx_engine.runAndWait()
+                                continue
+                            except Exception:
+                                pyttsx_engine = None
+
+                self._speak_with_system(chunk)
 
     def _try_init_pyttsx3(self):
         try:
@@ -155,5 +190,3 @@ def sys_platform() -> str:
         return sys.platform
     except Exception:
         return ""
-
-

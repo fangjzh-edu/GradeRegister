@@ -103,20 +103,26 @@ class AppState:
                     headers=self._score_headers())
 
     def _check_readback_text(self, stu: StudentRecord) -> str:
-        """当前学生核对播报文案：序号 + 姓名 + 各题分 + 总分。"""
+        """当前学生核对播报文案：序号 + 姓名 +（停顿）+ 各题分 + 总分。"""
         assert self.model is not None
         # stu.row 是「Excel 1 基行号减 1」，在常见「第 1 行是表头」场景下，
         # 直接就是老师口中的「几号」。
         no = max(int(stu.row), 1)
-        parts = [f"{no}号", stu.name]
+        lead = f"{no}号 {stu.name}"
+
+        parts = []
         for col in self.model.score_cols:
             val = stu.scores.get(col)
             if val is None:
                 parts.append("未录")
             else:
                 parts.append(f"{val:g}分")
-        parts.extend(["总分", f"{stu.total:g}分"])
-        return " ".join(parts)
+
+        total = stu.total if stu.total is not None else self.model.calc_total(stu)
+        parts.extend(["总分", f"{total:g}分"])
+
+        # [[PAUSE:2]] 由 tts.LocalTTS 识别为 2 秒停顿。
+        return f"{lead} [[PAUSE:2]] {' '.join(parts)}"
 
     def _unfinished_names(self) -> set:
         """还没录完的学生姓名，供拼音裁决时优先。"""

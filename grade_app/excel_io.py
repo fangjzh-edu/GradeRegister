@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import time
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
@@ -66,8 +67,27 @@ class SheetModel:
 # 表结构识别
 # ---------------------------------------------------------------------------
 
+def _normalize_header(text: str) -> str:
+    """统一全半角、空白与大小写，提升表头兼容性。"""
+    norm = unicodedata.normalize("NFKC", text or "")
+    norm = re.sub(r"\s+", "", norm).strip().lower()
+    return norm
+
+
 def _contains_any(text: str, keys: Tuple[str, ...]) -> bool:
-    return any(k in text for k in keys)
+    target = _normalize_header(text)
+    return any(_normalize_header(k) in target for k in keys)
+
+
+def _is_score_header(text: str) -> bool:
+    norm = _normalize_header(text)
+    if not norm:
+        return False
+    if "题" in norm:
+        return True
+    if norm.isdigit():
+        return True
+    return bool(re.fullmatch(r"(?:第)?\d+(?:题|分)?", norm))
 
 
 _ID_HEADERS = ("学号", "座号", "编号", "考号", "序号")
@@ -138,7 +158,7 @@ def identify_columns(header: List[str], cfg: dict) -> Tuple[int, List[int], int,
     for i, h in enumerate(header):
         if i <= name_col or i >= total_col or i == id_col:
             continue
-        if _contains_any(h, ("题",)) or h.strip().isdigit():
+        if _is_score_header(h):
             score_cols.append(i)
     # 兜底：姓名列与总分列之间的所有列都算题号列（学号列除外）
     if not score_cols and total_col - name_col > 1:
@@ -148,7 +168,7 @@ def identify_columns(header: List[str], cfg: dict) -> Tuple[int, List[int], int,
     if not score_cols:
         score_cols = [i for i, h in enumerate(header)
                       if i not in (name_col, total_col, id_col)
-                      and (_contains_any(h, ("题",)) or h.strip().isdigit())]
+                      and _is_score_header(h)]
 
     # 核对列：总分列之后含"核对/核查/检查/确认"的表头列，否则第一个空表头列
     check_col = total_col + 1
